@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ year.year }} dues — {{ assoc.name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('dashboard') }}">Associations</a> / <a href="{{ url_for('association_detail', association_id=assoc.id) }}">{{ assoc.name }}</a> /</p>
+<h1>{{ year.year }} dues</h1>
+<p class="muted">
+  {% if year.rhythm == 'monthly' %}{{ year.monthly_amount_cents|money(assoc.currency) }} per month{% else %}{{ year.annual_amount_cents|money(assoc.currency) }} for the year{% endif %}
+  {% if year.upfront_rate_cents %} · {{ year.upfront_rate_cents|money(assoc.currency) }} upfront rate{% endif %}
+  · as of {{ today.strftime('%B %d, %Y') }}
+</p>
+
+<section class="stats">
+  <div class="stat"><span class="statnum">{{ totals.target|money(assoc.currency) }}</span><span class="statlabel">Target</span></div>
+  <div class="stat"><span class="statnum good">{{ totals.collected|money(assoc.currency) }}</span><span class="statlabel">Collected</span></div>
+  <div class="stat"><span class="statnum {{ 'warn' if totals.outstanding else '' }}">{{ totals.outstanding|money(assoc.currency) }}</span><span class="statlabel">Outstanding</span></div>
+</section>
+
+<p class="row gap">
+  <a class="btn" href="{{ url_for('budget', year_id=year.id) }}">View {{ year.year }} budget</a>
+</p>
+
+{% if arrears %}
+<section class="card arrears">
+  <h2>Behind on dues</h2>
+  <ul class="plainlist">
+    {% for r in arrears %}
+    <li>
+      <a href="{{ url_for('member_year_detail', year_id=year.id, member_id=r.member.id) }}">{{ r.member.name }}</a>
+      <span class="amount warn">{{ r.behind|money(assoc.currency) }} behind</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Members</h2>
+  <div class="membertable">
+    {% for r in rows %}
+    <div class="memberrow">
+      <div class="membermain">
+        <a class="membername" href="{{ url_for('member_year_detail', year_id=year.id, member_id=r.member.id) }}">{{ r.member.name }}</a>
+        <span class="muted small">
+          Paid {{ r.paid|money(assoc.currency) }} of {{ r.total_expected|money(assoc.currency) }}
+          {% if r.balance %} · owes {{ r.balance|money(assoc.currency) }}{% endif %}
+        </span>
+      </div>
+      <span class="chip {{ 'paid' if r.status.startswith('Paid') else ('part' if r.status == 'Part-paid' else 'none') }}">{{ r.status }}</span>
+      <a class="btn small" href="{{ url_for('new_payment', year_id=year.id, member_id=r.member.id) }}">Record payment</a>
+    </div>
+    {% endfor %}
+  </div>
+  {% if not rows %}<p class="muted">No members yet. Add members on the association page.</p>{% endif %}
+</section>
+{% endblock %}
