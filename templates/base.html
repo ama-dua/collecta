@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Collecta{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="{{ url_for('dashboard') }}">Collecta</a>
+  {% if current_user %}
+  <nav class="topnav">
+    <span class="who">{{ current_user.name }}</span>
+    <a href="{{ url_for('logout') }}">Log out</a>
+  </nav>
+  {% endif %}
+</header>
+<main class="wrap">
+  {% with messages = get_flashed_messages() %}
+    {% if messages %}
+      <div class="flash" role="status">{{ messages[-1] }}</div>
+    {% endif %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="foot">Collecta — dues, kept straight.</footer>
+</body>
+</html>

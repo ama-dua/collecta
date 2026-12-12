@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ assoc.name }} — Collecta{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('dashboard') }}">Associations</a> /</p>
+<h1>{{ assoc.name }}</h1>
+
+<section class="card">
+  <h2>Dues years</h2>
+  {% if assoc.dues_years %}
+    <div class="cards">
+    {% for year in assoc.dues_years %}
+      <div class="card linkcard">
+        <span class="cardtitle">{{ year.year }} dues</span>
+        <span class="muted">
+          {% if year.rhythm == 'monthly' %}{{ year.monthly_amount_cents|money(assoc.currency) }} / month{% else %}{{ year.annual_amount_cents|money(assoc.currency) }} / year{% endif %}
+          {% if year.upfront_rate_cents %} · {{ year.upfront_rate_cents|money(assoc.currency) }} upfront{% endif %}
+        </span>
+        <span class="row gap">
+          <a class="btn primary" href="{{ url_for('year_detail', year_id=year.id) }}">Open year</a>
+          <a class="btn" href="{{ url_for('budget', year_id=year.id) }}">Budget</a>
+        </span>
+      </div>
+    {% endfor %}
+    </div>
+  {% else %}
+    <p class="muted">No dues years yet. Open one below.</p>
+  {% endif %}
+
+  <h3>Open a dues year</h3>
+  <form method="post" action="{{ url_for('create_year', association_id=assoc.id) }}" class="stack">
+    <label>Year
+      <input type="number" name="year" required min="2000" max="2100" placeholder="2026">
+    </label>
+    <label>Rhythm
+      <select name="rhythm" id="rhythm-select">
+        <option value="monthly">Monthly amount</option>
+        <option value="annual">Single annual amount</option>
+      </select>
+    </label>
+    <label id="monthly-field">Monthly amount
+      <input type="text" name="monthly_amount" inputmode="decimal" placeholder="15">
+    </label>
+    <label id="annual-field" hidden>Annual amount
+      <input type="text" name="annual_amount" inputmode="decimal" placeholder="180">
+    </label>
+    <label>Upfront annual rate (optional)
+      <input type="text" name="upfront_rate" inputmode="decimal" placeholder="150">
+    </label>
+    <button class="btn primary big" type="submit">Open dues year</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Members ({{ assoc.members|length }})</h2>
+  {% if assoc.members %}
+  <ul class="roster">
+    {% for member in assoc.members %}<li>{{ member.name }}</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">No members yet. Add the first one below.</p>
+  {% endif %}
+
+  <h3>Add a member</h3>
+  <form method="post" action="{{ url_for('add_member', association_id=assoc.id) }}" class="stack">
+    <label>Full name
+      <input type="text" name="name" required>
+    </label>
+    <button class="btn big" type="submit">Add member</button>
+  </form>
+
+  <h3>Or paste a list</h3>
+  <form method="post" action="{{ url_for('paste_members', association_id=assoc.id) }}" class="stack">
+    <label>One name per line
+      <textarea name="names" rows="6" placeholder="First member&#10;Second member&#10;Third member"></textarea>
+    </label>
+    <button class="btn big" type="submit">Add all</button>
+  </form>
+</section>
+
+<script>
+  const rhythm = document.getElementById('rhythm-select');
+  const monthlyField = document.getElementById('monthly-field');
+  const annualField = document.getElementById('annual-field');
+  function syncRhythm() {
+    const isMonthly = rhythm.value === 'monthly';
+    monthlyField.hidden = !isMonthly;
+    annualField.hidden = isMonthly;
+  }
+  rhythm.addEventListener('change', syncRhythm);
+  syncRhythm();
+</script>
+{% endblock %}

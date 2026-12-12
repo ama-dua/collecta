@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Your associations — Collecta{% endblock %}
+{% block content %}
+<h1>Your associations</h1>
+
+{% if associations %}
+  <div class="cards">
+  {% for assoc in associations %}
+    <a class="card linkcard" href="{{ url_for('association_detail', association_id=assoc.id) }}">
+      <span class="cardtitle">{{ assoc.name }}</span>
+      <span class="muted">{{ assoc.members|length }} members · {{ assoc.dues_years|length }} dues year{{ 's' if assoc.dues_years|length != 1 }} · {{ assoc.currency }}</span>
+    </a>
+  {% endfor %}
+  </div>
+{% else %}
+  <p class="muted">No associations yet. Create your first one below.</p>
+{% endif %}
+
+<section class="card">
+  <h2>New association</h2>
+  <form method="post" action="{{ url_for('create_association') }}" class="stack">
+    <label>Association name
+      <input type="text" name="name" required placeholder="e.g. Women's Ministry">
+    </label>
+    <label>Currency
+      <select name="currency">
+        {% for code in currencies %}
+        <option value="{{ code }}" {{ 'selected' if code == 'USD' }}>{{ code }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="btn primary big" type="submit">Create association</button>
+  </form>
+</section>
+{% endblock %}

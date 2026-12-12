@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Edit category — {{ year.year }} budget{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('budget', year_id=year.id) }}">{{ year.year }} budget</a> /</p>
+<h1>Edit category</h1>
+
+<section class="card narrow">
+  <form method="post" class="stack">
+    <label>Category name
+      <input type="text" name="name" required value="{{ category.name }}">
+    </label>
+    <label>Planned amount
+      <input type="text" name="planned" inputmode="decimal" required value="{{ '%.2f'|format(category.planned_cents / 100) }}">
+    </label>
+    <button class="btn primary big" type="submit">Save changes</button>
+  </form>
+</section>
+{% endblock %}

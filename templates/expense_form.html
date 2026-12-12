@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if expense else 'Record' }} expense — {{ year.year }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('budget', year_id=year.id) }}">{{ year.year }} budget</a> /</p>
+<h1>{{ 'Edit expense' if expense else 'Record expense' }}</h1>
+<p class="muted">{{ assoc.name }} · {{ year.year }}</p>
+
+<section class="card narrow">
+  <form method="post" class="stack">
+    <label>Category
+      <select name="category_id">
+        <option value="">Uncategorized</option>
+        {% for cat in year.categories %}
+        <option value="{{ cat.id }}" {{ 'selected' if expense and expense.category_id == cat.id }}>{{ cat.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Amount
+      <input type="text" name="amount" inputmode="decimal" required autofocus
+             value="{{ '%.2f'|format(expense.amount_cents / 100) if expense else '' }}" placeholder="250.00">
+    </label>
+    <label>Date
+      <input type="date" name="date" required value="{{ expense.date.isoformat() if expense else today.isoformat() }}">
+    </label>
+    <label>Paid to / spent on
+      <input type="text" name="paid_to" value="{{ expense.paid_to or '' if expense else '' }}" placeholder="e.g. Fabric supplier">
+    </label>
+    <label>Note (optional)
+      <input type="text" name="note" value="{{ expense.note or '' if expense else '' }}" placeholder="e.g. Anniversary cloth">
+    </label>
+    <button class="btn primary big" type="submit">{{ 'Save changes' if expense else 'Record expense' }}</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if payment else 'Record' }} payment — {{ member.name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('year_detail', year_id=year.id) }}">{{ year.year }} dues</a> / <a href="{{ url_for('member_year_detail', year_id=year.id, member_id=member.id) }}">{{ member.name }}</a> /</p>
+<h1>{{ 'Edit payment' if payment else 'Record payment' }}</h1>
+<p class="muted">{{ member.name }} · {{ assoc.name }} {{ year.year }}</p>
+
+<section class="card narrow">
+  <form method="post" class="stack">
+    <label>Amount
+      <input type="text" name="amount" inputmode="decimal" required autofocus
+             value="{{ '%.2f'|format(payment.amount_cents / 100) if payment else '' }}" placeholder="15.00">
+    </label>
+    <label>Date
+      <input type="date" name="date" required value="{{ payment.date.isoformat() if payment else today.isoformat() }}">
+    </label>
+    <label>Method
+      <select name="method">
+        {% for m in methods %}
+        <option value="{{ m }}" {{ 'selected' if payment and payment.method == m }}>{{ m }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Note (optional)
+      <input type="text" name="note" value="{{ payment.note or '' if payment else '' }}" placeholder="e.g. January dues">
+    </label>
+    <button class="btn primary big" type="submit">{{ 'Save changes' if payment else 'Record payment' }}</button>
+  </form>
+</section>
+{% endblock %}

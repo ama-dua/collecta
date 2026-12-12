@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}{{ year.year }} budget — {{ assoc.name }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('association_detail', association_id=assoc.id) }}">{{ assoc.name }}</a> / <a href="{{ url_for('year_detail', year_id=year.id) }}">{{ year.year }} dues</a> /</p>
+<h1>{{ year.year }} budget</h1>
+
+<section class="stats">
+  <div class="stat"><span class="statnum good">{{ fund.collected|money(assoc.currency) }}</span><span class="statlabel">Dues collected</span></div>
+  <div class="stat"><span class="statnum">{{ fund.spent|money(assoc.currency) }}</span><span class="statlabel">Spent</span></div>
+  <div class="stat"><span class="statnum {{ 'warn' if fund.on_hand < 0 else 'good' }}">{{ fund.on_hand|money(assoc.currency) }}</span><span class="statlabel">Balance on hand</span></div>
+</section>
+
+<section class="card">
+  <h2>Categories</h2>
+  {% if rows %}
+  <div class="budgettable">
+    {% for r in rows %}
+    <div class="budgetrow">
+      <div class="membermain">
+        <span class="membername">{{ r.name }}</span>
+        <span class="muted small">
+          Spent {{ r.spent|money(assoc.currency) }} of {{ r.planned|money(assoc.currency) }} planned
+          {% if r.over %} · <span class="warn"><strong>{{ (-r.remaining)|money(assoc.currency) }} over budget</strong></span>
+          {% else %} · {{ r.remaining|money(assoc.currency) }} remaining{% endif %}
+        </span>
+      </div>
+      {% if r.over %}<span class="chip over">Over budget</span>
+      {% elif r.remaining == 0 and r.planned %}<span class="chip paid">Fully used</span>
+      {% else %}<span class="chip ok">On track</span>{% endif %}
+      {% if r.category %}
+      <span class="row gap">
+        <a class="btn small" href="{{ url_for('edit_category', category_id=r.category.id) }}">Edit</a>
+        <form method="post" action="{{ url_for('delete_category', category_id=r.category.id) }}" onsubmit="return confirm('Delete this category? Its expenses stay, marked Uncategorized.');">
+          <button class="btn small danger" type="submit">Delete</button>
+        </form>
+      </span>
+      {% endif %}
+    </div>
+    {% endfor %}
+    <div class="budgetrow total">
+      <div class="membermain">
+        <span class="membername">Total</span>
+        <span class="muted small">Spent {{ totals.spent|money(assoc.currency) }} of {{ totals.planned|money(assoc.currency) }} planned · {{ totals.remaining|money(assoc.currency) }} remaining</span>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted">No budget categories yet. Add the first one below.</p>
+  {% endif %}
+
+  <h3>Add a category</h3>
+  <form method="post" action="{{ url_for('add_category', year_id=year.id) }}" class="stack">
+    <label>Category name
+      <input type="text" name="name" required placeholder="e.g. Events">
+    </label>
+    <label>Planned amount
+      <input type="text" name="planned" inputmode="decimal" required placeholder="600">
+    </label>
+    <button class="btn big" type="submit">Add category</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Expenses</h2>
+  <p><a class="btn primary big" href="{{ url_for('new_expense', year_id=year.id) }}">Record expense</a></p>
+  {% if expenses %}
+  <ul class="plainlist">
+    {% for e in expenses %}
+    <li>
+      <span>{{ e.date.strftime('%b %d, %Y') }} · {{ e.category.name if e.category else 'Uncategorized' }}{% if e.paid_to %} · {{ e.paid_to }}{% endif %}{% if e.note %} · {{ e.note }}{% endif %}</span>
+      <span class="amount">{{ e.amount_cents|money(assoc.currency) }}</span>
+      <span class="row gap">
+        <a class="btn small" href="{{ url_for('edit_expense', expense_id=e.id) }}">Edit</a>
+        <form method="post" action="{{ url_for('delete_expense', expense_id=e.id) }}" onsubmit="return confirm('Delete this expense?');">
+          <button class="btn small danger" type="submit">Delete</button>
+        </form>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">No expenses recorded yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

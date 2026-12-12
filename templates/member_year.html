@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}{{ member.name }} — {{ year.year }} dues{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('association_detail', association_id=assoc.id) }}">{{ assoc.name }}</a> / <a href="{{ url_for('year_detail', year_id=year.id) }}">{{ year.year }} dues</a> /</p>
+<h1>{{ member.name }}</h1>
+<p class="muted">{{ rate_text }}</p>
+
+<section class="stats">
+  <div class="stat"><span class="statnum">{{ standing.total_expected|money(assoc.currency) }}</span><span class="statlabel">Expected</span></div>
+  <div class="stat"><span class="statnum good">{{ standing.paid|money(assoc.currency) }}</span><span class="statlabel">Paid</span></div>
+  <div class="stat"><span class="statnum {{ 'warn' if standing.balance else '' }}">{{ standing.balance|money(assoc.currency) }}</span><span class="statlabel">Balance</span></div>
+</section>
+<p><span class="chip {{ 'paid' if standing.status.startswith('Paid') else ('part' if standing.status == 'Part-paid' else 'none') }}">{{ standing.status }}</span>
+{% if standing.behind %} <span class="warn">{{ standing.behind|money(assoc.currency) }} behind as of today</span>{% endif %}</p>
+
+<p class="row gap">
+  <a class="btn primary big" href="{{ url_for('new_payment', year_id=year.id, member_id=member.id) }}">Record payment</a>
+  <a class="btn big" href="{{ url_for('statement', year_id=year.id, member_id=member.id) }}">Member statement</a>
+</p>
+
+<section class="card">
+  <h2>Payments</h2>
+  {% if member_year.payments %}
+  <ul class="plainlist">
+    {% for p in member_year.payments %}
+    <li>
+      <span>{{ p.date.strftime('%b %d, %Y') }} · {{ p.method }}{% if p.note %} · {{ p.note }}{% endif %}</span>
+      <span class="amount">{{ p.amount_cents|money(assoc.currency) }}</span>
+      <span class="row gap">
+        <a class="btn small" href="{{ url_for('edit_payment', payment_id=p.id) }}">Edit</a>
+        <form method="post" action="{{ url_for('delete_payment', payment_id=p.id) }}" onsubmit="return confirm('Delete this payment?');">
+          <button class="btn small danger" type="submit">Delete</button>
+        </form>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">No payments recorded yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Rate for {{ year.year }}</h2>
+  <form method="post" action="{{ url_for('set_plan', year_id=year.id, member_id=member.id) }}" class="stack">
+    <label class="radio"><input type="radio" name="plan" value="standard" {{ 'checked' if member_year.plan == 'standard' }}> Standard rate</label>
+    {% if year.upfront_rate_cents %}
+    <label class="radio"><input type="radio" name="plan" value="upfront" {{ 'checked' if member_year.plan == 'upfront' }}> Upfront rate ({{ year.upfront_rate_cents|money(assoc.currency) }})</label>
+    {% endif %}
+    <label class="radio"><input type="radio" name="plan" value="custom" {{ 'checked' if member_year.plan == 'custom' }}> Custom total for this member</label>
+    <label>Custom total (if custom)
+      <input type="text" name="custom_amount" inputmode="decimal" value="{{ '%.2f'|format(member_year.custom_total_cents / 100) if member_year.custom_total_cents else '' }}" placeholder="150">
+    </label>
+    <button class="btn big" type="submit">Save rate</button>
+  </form>
+</section>
+{% endblock %}
