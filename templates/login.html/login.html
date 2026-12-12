@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Log in — Collecta{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Welcome back</h1>
+  <p class="muted">Log in to your treasurer account.</p>
+  <form method="post" class="stack">
+    <label>Email
+      <input type="email" name="email" required autocomplete="email">
+    </label>
+    <label>Password
+      <input type="password" name="password" required autocomplete="current-password">
+    </label>
+    <button class="btn primary big" type="submit">Log in</button>
+  </form>
+  <p class="muted">New to Collecta? <a href="{{ url_for('signup') }}">Create an account</a></p>
+</section>
+{% endblock %}
