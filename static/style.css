@@ -113,6 +113,36 @@ textarea { resize: vertical; }
 .btn.big { padding: 12px 18px; font-size: 1.02rem; width: 100%; }
 .btn.small { min-height: 38px; padding: 5px 10px; font-size: 0.88rem; line-height: 1.5; }
 .btn.danger { color: var(--bad); background: #fef2f2; }
+
+.social { margin-top: 14px; }
+.btn.social-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 18px;
+  font-size: 1.02rem;
+  min-height: 48px;
+  line-height: 1.3;
+}
+.btn.social-btn svg { height: 20px; width: auto; flex: none; }
+.btn.social-btn.google { background: #ffffff; color: #22302a; border: 1px solid #dadce0; }
+.btn.social-btn.apple { background: #000000; color: #ffffff; border: 1px solid #000000; }
+.btn.social-btn.apple svg { fill: #ffffff; }
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 0.88rem;
+  margin: 14px 0 2px;
+}
+.divider::before, .divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
 .row { display: flex; align-items: center; }
 .gap { gap: 8px; flex-wrap: wrap; }
 form { margin: 0; }
