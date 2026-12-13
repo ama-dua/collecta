@@ -3,12 +3,20 @@
 Flask + SQLAlchemy, server-rendered. Local dev runs on SQLite;
 in production set DATABASE_URL (Render + Postgres) and
 COLLECTA_SECRET_KEY. Money is integer cents everywhere.
+
+Social sign-in (Google / Apple) is configured purely by env vars
+— see create_app. Each provider lights up only when its variables
+exist.
 """
+import json
 import os
+import time
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import wraps
 
+from authlib.integrations.flask_client import OAuth
+from authlib.oauth2.rfc6749 import OAuth2Error
 from flask import (
     Flask,
     abort,
@@ -31,10 +39,42 @@ from models import (
     MemberYear,
     Payment,
     User,
+    UserIdentity,
     db,
 )
 
 CURRENCIES = ["USD", "GHS", "EUR", "GBP", "NGN", "KES", "CAD", "AUD"]
+
+APPLE_TOKEN_AUDIENCE = "https://appleid.apple.com"
+# Apple allows a client secret to live at most ~6 months; 24h is
+# plenty because we mint a fresh one at the start of every flow.
+APPLE_SECRET_TTL_SECONDS = 24 * 60 * 60
+
+
+def mint_apple_client_secret(team_id, key_id, client_id, private_key):
+    """Mint the ES256 JWT Apple expects as the client secret.
+
+    private_key is the contents of the .p8 key file. Dashboards
+    often store it with literal "\\n" escapes instead of real
+    newlines; normalize that here.
+    """
+    from joserfc import jwt as jose_jwt
+    from joserfc.jwk import ECKey
+
+    if "\\n" in private_key and "\n" not in private_key.strip():
+        private_key = private_key.replace("\\n", "\n")
+    key = ECKey.import_key(private_key)
+    now = int(time.time())
+    claims = {
+        "iss": team_id,
+        "iat": now,
+        "exp": now + APPLE_SECRET_TTL_SECONDS,
+        "aud": APPLE_TOKEN_AUDIENCE,
+        "sub": client_id,
+    }
+    return jose_jwt.encode(
+        {"alg": "ES256", "kid": key_id, "typ": "JWT"}, claims, key
+    )
 
 
 def create_app(config=None):
@@ -46,14 +86,103 @@ def create_app(config=None):
         SECRET_KEY=os.environ.get("COLLECTA_SECRET_KEY", "collecta-dev-secret"),
         SQLALCHEMY_DATABASE_URI=database_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        # Social sign-in: a provider is enabled only when ALL of
+        # its variables are set (env in production, config in tests).
+        GOOGLE_CLIENT_ID=os.environ.get("GOOGLE_CLIENT_ID"),
+        GOOGLE_CLIENT_SECRET=os.environ.get("GOOGLE_CLIENT_SECRET"),
+        APPLE_CLIENT_ID=os.environ.get("APPLE_CLIENT_ID"),
+        APPLE_TEAM_ID=os.environ.get("APPLE_TEAM_ID"),
+        APPLE_KEY_ID=os.environ.get("APPLE_KEY_ID"),
+        APPLE_PRIVATE_KEY=os.environ.get("APPLE_PRIVATE_KEY"),
     )
     if config:
         app.config.update(config)
     db.init_app(app)
     with app.app_context():
         db.create_all()
+        # Social sign-in made password_hash nullable, but create_all
+        # never alters an existing table. On Postgres, drop the NOT
+        # NULL once (idempotent: a no-op once the column is nullable).
+        # There is no Shell on the free plan, so the app does this
+        # itself at boot; failures are logged, never fatal.
+        try:
+            if db.engine.dialect.name == "postgresql":
+                with db.engine.begin() as conn:
+                    conn.execute(db.text(
+                        'ALTER TABLE "user" ALTER COLUMN password_hash '
+                        "DROP NOT NULL"))
+        except Exception:
+            app.logger.exception("password_hash nullability fix failed")
 
     app.jinja_env.filters["money"] = dues.fmt_cents
+
+    # ---------------- social sign-in setup ----------------
+
+    oauth = OAuth(app)
+    social_clients = {}
+
+    if app.config.get("GOOGLE_CLIENT_ID") and app.config.get(
+        "GOOGLE_CLIENT_SECRET"
+    ):
+        google_kwargs = {
+            "client_id": app.config["GOOGLE_CLIENT_ID"],
+            "client_secret": app.config["GOOGLE_CLIENT_SECRET"],
+        }
+        social_clients["google"] = oauth.register(
+            name="google",
+            **google_kwargs,
+            server_metadata_url=(
+                "https://accounts.google.com/.well-known/openid-configuration"
+            ),
+            client_kwargs={"scope": "openid email profile"},
+        )
+
+    if all(
+        app.config.get(key)
+        for key in (
+            "APPLE_CLIENT_ID",
+            "APPLE_TEAM_ID",
+            "APPLE_KEY_ID",
+            "APPLE_PRIVATE_KEY",
+        )
+    ):
+        apple_kwargs = {
+            "client_id": app.config["APPLE_CLIENT_ID"],
+            # Placeholder only: a fresh ES256 secret is minted and
+            # assigned before every flow (see refresh_apple_secret).
+            "client_secret": "placeholder",
+        }
+        social_clients["apple"] = oauth.register(
+            name="apple",
+            **apple_kwargs,
+            server_metadata_url=(
+                "https://appleid.apple.com/.well-known/openid-configuration"
+            ),
+            client_kwargs={
+                "scope": "openid email name",
+                # Apple takes the secret in the POST body, not Basic auth.
+                "token_endpoint_auth_method": "client_secret_post",
+            },
+        )
+
+    providers = [name for name in ("google", "apple") if name in social_clients]
+    app.oauth = oauth
+    app.social_providers = providers
+
+    def refresh_apple_secret():
+        """Mint a fresh Apple client secret and hand it to the client.
+
+        Authlib rebuilds its underlying client from client_secret
+        on every call, so assigning here is enough. Raises on a
+        malformed key; callers turn that into a friendly error.
+        """
+        fresh_jwt = mint_apple_client_secret(
+            team_id=app.config["APPLE_TEAM_ID"],
+            key_id=app.config["APPLE_KEY_ID"],
+            client_id=app.config["APPLE_CLIENT_ID"],
+            private_key=app.config["APPLE_PRIVATE_KEY"],
+        )
+        setattr(social_clients["apple"], "client_secret", fresh_jwt)
 
     # ---------------- helpers ----------------
 
@@ -63,7 +192,7 @@ def create_app(config=None):
 
     @app.context_processor
     def inject_user():
-        return {"current_user": current_user()}
+        return {"current_user": current_user(), "providers": providers}
 
     def login_required(view):
         @wraps(view)
@@ -197,6 +326,157 @@ def create_app(config=None):
     def logout():
         session.clear()
         return redirect(url_for("login"))
+
+    # ---------------- social sign-in ----------------
+
+    def social_fail(provider, detail=None):
+        """Back to login with a plain message; detail stays server-side."""
+        if detail is not None:
+            app.logger.warning("Social sign-in via %s failed: %s", provider, detail)
+        flash(
+            f"We couldn't finish signing you in with {provider.capitalize()}. "
+            "Please try again, or use your email and password."
+        )
+        return redirect(url_for("login"))
+
+    def finish_social_login(provider, subject, email, email_verified, name):
+        """Resolve a verified provider identity to a Collecta account.
+
+        1. A known (provider, subject) identity logs its user in.
+        2. Otherwise, a verified email matching an existing account
+           links the identity to that account (one account, both
+           login methods).
+        3. Otherwise a new account is created with the provider
+           email. An email the provider explicitly marks unverified
+           never matches or creates an account.
+        """
+        identity = UserIdentity.query.filter_by(
+            provider=provider, subject=subject
+        ).first()
+        if identity is not None:
+            session["user_id"] = identity.user_id
+            return redirect(url_for("dashboard"))
+
+        email = (email or "").strip().lower() or None
+        if email is None:
+            return social_fail(provider, "provider returned no email")
+        if email_verified is False:
+            return social_fail(provider, "provider email not verified")
+
+        user = User.query.filter_by(email=email).first()
+        created = False
+        if user is None:
+            user = User(name=(name or "").strip() or email.split("@")[0], email=email)
+            db.session.add(user)
+            db.session.flush()
+            created = True
+        db.session.add(
+            UserIdentity(user_id=user.id, provider=provider, subject=subject)
+        )
+        db.session.commit()
+        session["user_id"] = user.id
+        if created:
+            flash(f"Welcome to Collecta, {user.name.split()[0]}.")
+        return redirect(url_for("dashboard"))
+
+    def provider_email_verified(userinfo):
+        """id_token emails count as verified unless the provider
+        explicitly says otherwise (claim present and false)."""
+        value = userinfo.get("email_verified")
+        if value is None:
+            return True
+        if isinstance(value, str):
+            return value.strip().lower() != "false"
+        return bool(value)
+
+    @app.route("/auth/google")
+    def google_login():
+        client = social_clients.get("google")
+        if client is None:
+            abort(404)
+        return client.authorize_redirect(url_for("google_callback", _external=True))
+
+    @app.route("/auth/google/callback")
+    def google_callback():
+        client = social_clients.get("google")
+        if client is None:
+            abort(404)
+        try:
+            token = client.authorize_access_token()
+        except OAuth2Error as exc:
+            return social_fail("google", exc)
+        except Exception as exc:  # network, state mismatch, bad code…
+            return social_fail("google", exc)
+        userinfo = token.get("userinfo") or {}
+        subject = userinfo.get("sub")
+        if not subject:
+            return social_fail("google", "id_token had no subject")
+        return finish_social_login(
+            "google",
+            subject,
+            userinfo.get("email"),
+            provider_email_verified(userinfo),
+            userinfo.get("name"),
+        )
+
+    @app.route("/auth/apple")
+    def apple_login():
+        client = social_clients.get("apple")
+        if client is None:
+            abort(404)
+        try:
+            refresh_apple_secret()
+        except Exception as exc:
+            return social_fail("apple", exc)
+        # Apple returns the result as a POST to the callback.
+        return client.authorize_redirect(
+            url_for("apple_callback", _external=True),
+            response_mode="form_post",
+        )
+
+    @app.route("/auth/apple/callback", methods=["POST"])
+    def apple_callback():
+        client = social_clients.get("apple")
+        if client is None:
+            abort(404)
+        try:
+            refresh_apple_secret()
+            token = client.authorize_access_token()
+        except OAuth2Error as exc:
+            return social_fail("apple", exc)
+        except Exception as exc:  # network, state mismatch, bad code…
+            return social_fail("apple", exc)
+        userinfo = token.get("userinfo") or {}
+        subject = userinfo.get("sub")
+        if not subject:
+            return social_fail("apple", "id_token had no subject")
+        # Apple sends the name ONLY on the first authorization, as a
+        # separate `user` form field (JSON) — never in the id_token,
+        # and never again. Take it when it's there; never require it.
+        name = None
+        raw_user = request.form.get("user")
+        if raw_user:
+            try:
+                name_parts = (json.loads(raw_user).get("name") or {})
+                name = " ".join(
+                    part
+                    for part in (
+                        name_parts.get("firstName"),
+                        name_parts.get("lastName"),
+                    )
+                    if part
+                ).strip() or None
+            except (ValueError, AttributeError):
+                name = None
+        # Apple may return a private-relay address instead of the
+        # real email; whatever it returns IS the account email.
+        return finish_social_login(
+            "apple",
+            subject,
+            userinfo.get("email"),
+            provider_email_verified(userinfo),
+            name,
+        )
 
     # ---------------- associations ----------------
 

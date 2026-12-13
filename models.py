@@ -18,23 +18,54 @@ PLANS = ["standard", "upfront", "custom"]
 
 
 class User(db.Model):
-    """A treasurer account."""
+    """A treasurer account.
+
+    password_hash is nullable: an account created through Google
+    or Apple sign-in has no password until (unless) one is set.
+    Social identities live in UserIdentity; an account can carry
+    both a password and linked social identities.
+    """
 
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), nullable=False)
     email = db.Column(db.String(255), unique=True, nullable=False, index=True)
-    password_hash = db.Column(db.String(255), nullable=False)
+    password_hash = db.Column(db.String(255), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     associations = db.relationship(
         "Association", backref="treasurer", cascade="all, delete-orphan"
+    )
+    identities = db.relationship(
+        "UserIdentity", backref="user", cascade="all, delete-orphan"
     )
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
 
     def check_password(self, password):
+        if not self.password_hash:
+            return False
         return check_password_hash(self.password_hash, password)
+
+
+class UserIdentity(db.Model):
+    """One social sign-in identity (Google or Apple) for a user.
+
+    (provider, subject) is unique: a provider account maps to
+    exactly one Collecta account, forever. Email is NOT stored
+    here — it lives on the user, because a provider may return a
+    different (e.g. relay) email than the account's.
+    """
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    provider = db.Column(db.String(20), nullable=False)  # "google" | "apple"
+    subject = db.Column(db.String(255), nullable=False)  # the provider's sub
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("provider", "subject", name="uq_provider_subject"),
+    )
 
 
 class Association(db.Model):

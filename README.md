@@ -53,6 +53,42 @@ category, budgeted / spent / remaining (flagged when over budget),
 and a fund summary: dues collected − expenses = balance on hand.
 Deleting a category keeps its expenses, shown as Uncategorized.
 
+## Social sign-in (Google / Apple)
+
+Optional and configured purely by environment variables. A
+provider lights up — buttons on the login and signup pages, plus
+its routes — only when **all** of its variables are set, so Google
+can go live before Apple is ready.
+
+| Provider | Variables |
+|---|---|
+| Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| Apple | `APPLE_CLIENT_ID` (the Service ID), `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (full contents of the .p8 file; literal `\n` escapes are accepted) |
+
+Redirect URIs to register with each provider:
+
+- Google: `https://<your-domain>/auth/google/callback`
+- Apple: `https://<your-domain>/auth/apple/callback`
+  (Apple's callback is a **POST** with `response_mode=form_post`;
+  Apple also requires a public HTTPS domain — no localhost.)
+
+How accounts resolve on a social sign-in: a known provider
+identity logs its account in; otherwise a verified provider email
+matching an existing account links the identity to it (one
+account, password + social both work); otherwise a new account is
+created with the provider email (Apple private-relay addresses
+count — whatever Apple returns is the account email). Apple sends
+the user's name only on the first authorization; it is stored
+then and never required again. Social-only accounts have no
+password. An email a provider explicitly marks unverified never
+matches or creates an account.
+
+**Existing databases:** `user.password_hash` is nullable for new
+databases, but `db.create_all()` does not alter an existing table.
+Before social sign-in can create accounts against an existing
+database, drop the NOT NULL once, e.g. on Postgres:
+`ALTER TABLE "user" ALTER COLUMN password_hash DROP NOT NULL;`
+
 ## Deploy notes (later)
 
 Same pattern as Gifty's other apps (Render + Postgres):
