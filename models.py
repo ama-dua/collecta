@@ -91,6 +91,12 @@ class Member(db.Model):
         db.Integer, db.ForeignKey("association.id"), nullable=False
     )
     name = db.Column(db.String(160), nullable=False)
+    # Optional contact details, kept by the treasurer so a
+    # congratulations (or any message) can be handed to her own
+    # WhatsApp / Messages / Mail app with one tap. Collecta never
+    # sends anything itself and holds no messaging credentials.
+    phone = db.Column(db.String(40), nullable=True)
+    email = db.Column(db.String(255), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 

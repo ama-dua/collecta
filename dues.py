@@ -23,7 +23,9 @@ Standing rules
   paid == 0 -> 'Not started'.
 """
 import os
+import re
 from datetime import date
+from urllib.parse import quote
 
 CURRENCY_SYMBOLS = {
     "USD": "$",
@@ -178,3 +180,80 @@ def fund_summary(dues_year):
     )
     spent = sum(e.amount_cents for e in dues_year.expenses)
     return {"collected": collected, "spent": spent, "on_hand": collected - spent}
+
+
+# ---------------- Congratulations helpers ----------------
+#
+# When a member pays off their dues, Collecta prepares a warm
+# message and hands it to the TREASURER's own apps (WhatsApp,
+# Messages, Mail) through standard send links. Collecta sends
+# nothing itself and holds no messaging credentials; the links
+# below are pure string building so they are easy to test.
+
+CONGRATS_TEMPLATE = (
+    "Congratulations, {name}! 🎉 Your {year} dues for {association} "
+    "are fully paid. Thank you for your faithfulness and support. "
+    "God bless you!"
+)
+
+PAID_STATUSES = ("Paid in full", "Paid (upfront)")
+
+
+def is_paid_in_full(standing_dict):
+    return standing_dict["status"] in PAID_STATUSES
+
+
+def congrats_message(member_name, year, association_name):
+    """The default congratulations text with the placeholders in."""
+    return CONGRATS_TEMPLATE.format(
+        name=member_name, year=year, association=association_name
+    )
+
+
+def congrats_subject(year, association_name):
+    return f"Your {year} dues are paid in full — {association_name}"
+
+
+def whatsapp_digits(phone):
+    """Normalize a phone number for a wa.me link: digits only,
+    with a US country code (1) prefixed when a bare 10-digit
+    number was entered. Returns None when there is nothing
+    linkable (empty, or too short to be a real number)."""
+    digits = re.sub(r"\D", "", phone or "")
+    if len(digits) == 10:
+        digits = "1" + digits
+    if len(digits) < 11:
+        return None
+    return digits
+
+
+def whatsapp_link(phone, message):
+    digits = whatsapp_digits(phone)
+    if digits is None:
+        return None
+    return f"https://wa.me/{digits}?text={quote(message, safe='')}"
+
+
+def sms_target(phone):
+    """The number as it appears in an sms: link — a leading +
+    survives, spaces, dashes and parentheses do not."""
+    return re.sub(r"[\s()\-]", "", phone or "") or None
+
+
+def sms_link(phone, message):
+    """iOS-compatible sms: link (the ?&body= form)."""
+    target = sms_target(phone)
+    if target is None:
+        return None
+    return f"sms:{target}?&body={quote(message, safe='')}"
+
+
+def email_link(email, subject, message):
+    address = (email or "").strip()
+    if not address:
+        return None
+    return (
+        f"mailto:{address}"
+        f"?subject={quote(subject, safe='')}"
+        f"&body={quote(message, safe='')}"
+    )

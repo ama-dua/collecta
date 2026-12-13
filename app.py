@@ -45,6 +45,33 @@ from models import (
 
 CURRENCIES = ["USD", "GHS", "EUR", "GBP", "NGN", "KES", "CAD", "AUD"]
 
+# Boot-time fixes for the live Postgres table, which create_all
+# never alters once it exists. Every statement is idempotent, and
+# there is no Shell on the free plan, so the app runs them itself
+# at boot; failures are logged, never fatal.
+POSTGRES_BOOT_STATEMENTS = [
+    # Social sign-in made password_hash nullable.
+    'ALTER TABLE "user" ALTER COLUMN password_hash DROP NOT NULL',
+    # Member contact details (phone / email) for congratulations.
+    "ALTER TABLE member ADD COLUMN IF NOT EXISTS phone VARCHAR(40)",
+    "ALTER TABLE member ADD COLUMN IF NOT EXISTS email VARCHAR(255)",
+]
+
+
+def run_postgres_boot_fixes(engine):
+    """Run POSTGRES_BOOT_STATEMENTS against a Postgres engine.
+
+    Returns the statements issued, or [] when the engine is not
+    Postgres (SQLite dev/test databases are created fresh by
+    create_all and need no fixes)."""
+    if engine.dialect.name != "postgresql":
+        return []
+    with engine.begin() as conn:
+        for statement in POSTGRES_BOOT_STATEMENTS:
+            conn.execute(db.text(statement))
+    return list(POSTGRES_BOOT_STATEMENTS)
+
+
 APPLE_TOKEN_AUDIENCE = "https://appleid.apple.com"
 # Apple allows a client secret to live at most ~6 months; 24h is
 # plenty because we mint a fresh one at the start of every flow.
@@ -100,19 +127,10 @@ def create_app(config=None):
     db.init_app(app)
     with app.app_context():
         db.create_all()
-        # Social sign-in made password_hash nullable, but create_all
-        # never alters an existing table. On Postgres, drop the NOT
-        # NULL once (idempotent: a no-op once the column is nullable).
-        # There is no Shell on the free plan, so the app does this
-        # itself at boot; failures are logged, never fatal.
         try:
-            if db.engine.dialect.name == "postgresql":
-                with db.engine.begin() as conn:
-                    conn.execute(db.text(
-                        'ALTER TABLE "user" ALTER COLUMN password_hash '
-                        "DROP NOT NULL"))
+            run_postgres_boot_fixes(db.engine)
         except Exception:
-            app.logger.exception("password_hash nullability fix failed")
+            app.logger.exception("Postgres boot fixes failed")
 
     app.jinja_env.filters["money"] = dues.fmt_cents
 
@@ -516,12 +534,46 @@ def create_app(config=None):
         assoc = owned_association(association_id)
         name = request.form.get("name", "").strip()
         if name:
-            db.session.add(Member(association_id=assoc.id, name=name))
+            db.session.add(
+                Member(
+                    association_id=assoc.id,
+                    name=name,
+                    phone=request.form.get("phone", "").strip() or None,
+                    email=request.form.get("email", "").strip().lower() or None,
+                )
+            )
             db.session.commit()
             for year in assoc.dues_years:
                 enroll_all(year)
             flash(f"Added {name}.")
         return redirect(url_for("association_detail", association_id=assoc.id))
+
+    @app.route(
+        "/associations/<int:association_id>/members/<int:member_id>/edit",
+        methods=["GET", "POST"],
+    )
+    @login_required
+    def edit_member(association_id, member_id):
+        assoc = owned_association(association_id)
+        member = db.session.get(Member, member_id)
+        if member is None or member.association_id != assoc.id:
+            abort(404)
+        if request.method == "POST":
+            name = request.form.get("name", "").strip()
+            if not name:
+                flash("Give the member a name.")
+            else:
+                member.name = name
+                member.phone = request.form.get("phone", "").strip() or None
+                member.email = (
+                    request.form.get("email", "").strip().lower() or None
+                )
+                db.session.commit()
+                flash(f"{name}'s details updated.")
+                return redirect(
+                    url_for("association_detail", association_id=assoc.id)
+                )
+        return render_template("member_form.html", assoc=assoc, member=member)
 
     @app.route("/associations/<int:association_id>/members/paste", methods=["POST"])
     @login_required
@@ -682,6 +734,12 @@ def create_app(config=None):
             if amount is None:
                 flash("Enter the payment amount, e.g. 15 or 150.")
             else:
+                before = dues.standing(
+                    member_year,
+                    year,
+                    dues.paid_total(member_year),
+                    dues.current_today(),
+                )
                 payment = Payment(
                     member_year_id=member_year.id,
                     amount_cents=amount,
@@ -695,7 +753,25 @@ def create_app(config=None):
                 )
                 db.session.add(payment)
                 db.session.commit()
+                after = dues.standing(
+                    member_year,
+                    year,
+                    dues.paid_total(member_year),
+                    dues.current_today(),
+                )
                 flash(f"Recorded {dues.fmt_cents(amount, year.association.currency)} from {member.name}.")
+                # The celebration moment: this payment is the one
+                # that paid the dues off (balance was open before,
+                # is 0 now). Land on the congratulations screen
+                # instead of the plain member page. Editing or
+                # deleting a payment never comes through here, so
+                # corrections never re-trigger it.
+                if after["balance"] == 0 and before["balance"] > 0:
+                    return redirect(
+                        url_for(
+                            "congratulate", year_id=year.id, member_id=member.id
+                        )
+                    )
                 return redirect(
                     url_for("member_year_detail", year_id=year.id, member_id=member.id)
                 )
@@ -773,6 +849,48 @@ def create_app(config=None):
             standing=s,
             rate_text=dues.rate_description(member_year, year, year.association.currency),
             today=dues.current_today(),
+        )
+
+    @app.route("/years/<int:year_id>/members/<int:member_id>/congratulate")
+    @login_required
+    def congratulate(year_id, member_id):
+        """The congratulations screen: a prepared message the
+        treasurer can edit, plus one-tap send links that open HER
+        WhatsApp / Messages / Mail with it prefilled. Collecta
+        sends nothing itself. Reached right after a completing
+        payment, or any time from a paid-up member's row on the
+        dues-year page."""
+        year = owned_year(year_id)
+        member, member_year = member_year_for(year, member_id)
+        s = dues.standing(
+            member_year, year, dues.paid_total(member_year), dues.current_today()
+        )
+        message = dues.congrats_message(member.name, year.year, year.association.name)
+        subject = dues.congrats_subject(year.year, year.association.name)
+        links = {
+            "whatsapp": dues.whatsapp_link(member.phone, message),
+            "sms": dues.sms_link(member.phone, message),
+            "email": dues.email_link(member.email, subject, message),
+        }
+        # Raw pieces so the page's script can rebuild the send
+        # links from the message as edited in the textarea —
+        # what she edits is what gets sent.
+        send_data = {
+            "whatsapp": dues.whatsapp_digits(member.phone),
+            "sms": dues.sms_target(member.phone),
+            "email": (member.email or "").strip() or None,
+            "subject": subject,
+        }
+        return render_template(
+            "congratulations.html",
+            year=year,
+            assoc=year.association,
+            member=member,
+            standing=s,
+            message=message,
+            subject=subject,
+            links=links,
+            send_data=send_data,
         )
 
     # ---------------- budget ----------------
