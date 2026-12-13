@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ member.name }} — Collecta{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('association_detail', association_id=assoc.id) }}">{{ assoc.name }}</a> /</p>
+<h1>Edit member</h1>
+
+<section class="card">
+  <form method="post" class="stack">
+    <label>Full name
+      <input type="text" name="name" required value="{{ member.name }}">
+    </label>
+    <label>Phone (optional, for WhatsApp and text messages)
+      <input type="tel" name="phone" value="{{ member.phone or '' }}" placeholder="612 555 0100">
+    </label>
+    <label>Email (optional)
+      <input type="email" name="email" value="{{ member.email or '' }}" placeholder="name@example.com">
+    </label>
+    <button class="btn primary big" type="submit">Save member</button>
+  </form>
+</section>
+{% endblock %}

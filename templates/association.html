@@ -54,7 +54,14 @@
   <h2>Members ({{ assoc.members|length }})</h2>
   {% if assoc.members %}
   <ul class="roster">
-    {% for member in assoc.members %}<li>{{ member.name }}</li>{% endfor %}
+    {% for member in assoc.members %}
+    <li>
+      {{ member.name }}
+      {% if member.phone %}<span class="muted small">· {{ member.phone }}</span>{% endif %}
+      {% if member.email %}<span class="muted small">· {{ member.email }}</span>{% endif %}
+      <a href="{{ url_for('edit_member', association_id=assoc.id, member_id=member.id) }}">Edit</a>
+    </li>
+    {% endfor %}
   </ul>
   {% else %}
   <p class="muted">No members yet. Add the first one below.</p>
@@ -64,6 +71,12 @@
   <form method="post" action="{{ url_for('add_member', association_id=assoc.id) }}" class="stack">
     <label>Full name
       <input type="text" name="name" required>
+    </label>
+    <label>Phone (optional, for WhatsApp and text messages)
+      <input type="tel" name="phone" placeholder="612 555 0100">
+    </label>
+    <label>Email (optional)
+      <input type="email" name="email" placeholder="name@example.com">
     </label>
     <button class="btn big" type="submit">Add member</button>
   </form>

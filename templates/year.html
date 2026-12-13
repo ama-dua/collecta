@@ -46,6 +46,9 @@
         </span>
       </div>
       <span class="chip {{ 'paid' if r.status.startswith('Paid') else ('part' if r.status == 'Part-paid' else 'none') }}">{{ r.status }}</span>
+      {% if r.status.startswith('Paid') %}
+      <a class="btn small celebrate" href="{{ url_for('congratulate', year_id=year.id, member_id=r.member.id) }}">Congratulate 🎉</a>
+      {% endif %}
       <a class="btn small" href="{{ url_for('new_payment', year_id=year.id, member_id=r.member.id) }}">Record payment</a>
     </div>
     {% endfor %}
