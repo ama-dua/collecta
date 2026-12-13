@@ -225,6 +225,14 @@ table.ledger .num { text-align: right; }
   .roster { columns: 1; }
 }
 
+/* Congratulations screen */
+.congrats-head { color: var(--primary); }
+.send-actions { display: grid; gap: 10px; margin: 14px 0; }
+.btn.send { text-align: center; text-decoration: none; }
+.btn.send.whatsapp { background: #25d366; border-color: #25d366; color: #0c3b21; font-weight: 650; }
+.btn.celebrate { background: var(--chip-paid-bg); color: #166534; border-color: #bbf7d0; }
+.paidfull-note { color: var(--good); font-size: 1.05rem; margin: 4px 0 14px; }
+
 @media print {
   .topbar, .foot, .flash, .noprint { display: none !important; }
   body { background: #fff; }
